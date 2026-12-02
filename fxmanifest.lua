@@ -6,7 +6,7 @@ game 'gta5'
 name 'sleepless_props'
 author 'DemiAutomatic'
 description 'Persistent props streamed with sleepless_grid per routing bucket'
-version '1.0.0'
+version '1.1.0'
 
 shared_scripts {
     '@ox_lib/init.lua',
