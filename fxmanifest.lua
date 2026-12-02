@@ -5,7 +5,7 @@ game 'gta5'
 
 name 'sleepless_props'
 author 'DemiAutomatic'
-description 'Persistent world props streamed with sleepless_grid'
+description 'Persistent props streamed with sleepless_grid per routing bucket'
 version '1.0.0'
 
 shared_scripts {

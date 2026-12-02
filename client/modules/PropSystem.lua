@@ -18,6 +18,15 @@ local function currentBucket()
     return exports.sleepless_grid:getRoutingBucket()
 end
 
+local function propBucket(propData)
+    local bucket = propData and propData.bucket
+    if type(bucket) ~= 'number' or bucket < 0 or bucket ~= bucket or bucket == math.huge then
+        return 0
+    end
+
+    return math.floor(bucket)
+end
+
 local function asVector(value)
     if type(value) == 'vector3' then return value end
     if type(value) ~= 'table' then return nil end
@@ -90,18 +99,19 @@ function PropSystemClient:constructor()
             self:refreshEditOptions()
         end
 
-        local nearby = lib.callback.await('sleepless_props:server:requestedNearby')
+        local nearby, bucket = lib.callback.await('sleepless_props:server:requestedNearby')
         if type(nearby) ~= 'table' then return end
 
         for cellId, cellProps in pairs(nearby) do
-            self:applyCell(cellId, cellProps, true)
+            self:applyCell(cellId, cellProps, true, bucket)
         end
     end)
 end
 
 function PropSystemClient:canSpawn(propData, bucket)
     if propData.localOnly then return true end
-    return bucket == 0
+    if type(bucket) ~= 'number' then return false end
+    return propBucket(propData) == bucket
 end
 
 function PropSystemClient:registerPropType(propTypeData)
@@ -141,6 +151,8 @@ end
 
 function PropSystemClient:mergeProp(existing, incoming, cellId)
     local modelChanged = modelHash(existing.model) ~= modelHash(incoming.model)
+    local nextBucket = propBucket(incoming)
+    local bucketChanged = propBucket(existing) ~= nextBucket
     local pos = asVector(incoming.pos)
     local rot = asVector(incoming.rot)
 
@@ -149,12 +161,13 @@ function PropSystemClient:mergeProp(existing, incoming, cellId)
     existing.rot = rot or existing.rot
     existing.type = incoming.type or existing.type
     existing.isFrozen = incoming.isFrozen
+    existing.bucket = nextBucket
     existing.metadata = incoming.metadata
     existing.options = incoming.options
     existing.interactType = incoming.interactType
     existing.cellId = cellId
 
-    if modelChanged then
+    if modelChanged or bucketChanged then
         self:despawnProp(existing)
         return
     end
@@ -167,8 +180,13 @@ function PropSystemClient:mergeProp(existing, incoming, cellId)
     FreezeEntityPosition(object, existing.isFrozen == true)
 end
 
-function PropSystemClient:applyCell(cellId, cellProps, replace)
+function PropSystemClient:applyCell(cellId, cellProps, replace, bucket)
     if type(cellId) ~= 'string' or type(cellProps) ~= 'table' then return end
+
+    local syncBucket = currentBucket()
+    if type(bucket) == 'number' and bucket >= 0 and bucket == bucket and bucket ~= math.huge then
+        syncBucket = math.floor(bucket)
+    end
 
     self.props[cellId] = self.props[cellId] or {}
 
@@ -179,6 +197,11 @@ function PropSystemClient:applyCell(cellId, cellProps, replace)
             incoming.id = id
             incoming.pos = asVector(incoming.pos)
             incoming.rot = asVector(incoming.rot)
+            if replace then
+                incoming.bucket = syncBucket
+            else
+                incoming.bucket = propBucket(incoming)
+            end
             incomingById[id] = incoming
         end
     end
@@ -188,7 +211,7 @@ function PropSystemClient:applyCell(cellId, cellProps, replace)
         local staleCount = 0
 
         for id, existing in pairs(self.props[cellId]) do
-            if not existing.localOnly and not incomingById[id] then
+            if not existing.localOnly and propBucket(existing) == syncBucket and not incomingById[id] then
                 staleCount = staleCount + 1
                 staleIds[staleCount] = id
             end
@@ -204,7 +227,7 @@ function PropSystemClient:applyCell(cellId, cellProps, replace)
         end
     end
 
-    local bucket = currentBucket()
+    local streamingBucket = currentBucket()
     local active = exports.sleepless_grid:getActiveCells()[cellId] == true
 
     for id, incoming in pairs(incomingById) do
@@ -219,7 +242,7 @@ function PropSystemClient:applyCell(cellId, cellProps, replace)
                 existing = incoming
             end
 
-            if active and existing and self:canSpawn(existing, bucket) then
+            if active and existing and self:canSpawn(existing, streamingBucket) then
                 self:spawnProp(existing)
             end
         end
@@ -378,6 +401,7 @@ function PropSystemClient:updateProp(old, new)
     new.id = storageId(new.id)
     new.pos = asVector(new.pos)
     new.rot = asVector(new.rot)
+    new.bucket = propBucket(new)
 
     local oldCell = self.props[old.cellId]
     local existing, storedId = propAt(oldCell, old.id)

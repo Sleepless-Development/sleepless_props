@@ -5,9 +5,12 @@ local function fromServer()
     return GetInvokingResource() == nil
 end
 
-RegisterNetEvent('sleepless_props:client:syncedCell', function(cellId, cellProps)
+RegisterNetEvent('sleepless_props:client:syncedCell', function(cellId, bucket, cellProps)
     if not fromServer() then return end
-    propSystem:applyCell(cellId, cellProps, true)
+    if type(cellProps) ~= 'table' then
+        cellProps = {}
+    end
+    propSystem:applyCell(cellId, cellProps, true, bucket)
 end)
 
 RegisterNetEvent('sleepless_props:client:placedProp', function(propData)

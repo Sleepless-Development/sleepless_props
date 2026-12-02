@@ -41,9 +41,18 @@ local function waitUntilLoaded()
     end
 end
 
+local function playerBucket(playerId)
+    local bucket = GetPlayerRoutingBucket(playerId)
+    if type(bucket) ~= 'number' or bucket < 0 then
+        return 0
+    end
+
+    return math.floor(bucket)
+end
+
 grid:RegisterCellHandler(function(playerId, cellId, bucket)
-    if bucket ~= 0 or not propSystem.loaded then return end
-    propSystem:syncCellToPlayer(playerId, cellId)
+    if not propSystem.loaded then return end
+    propSystem:syncCellToPlayer(playerId, cellId, bucket)
 end)
 
 RegisterNetEvent('sleepless_props:server:deletedProp', function(propData)
@@ -95,11 +104,11 @@ RegisterNetEvent('sleepless_props:server:placedProp', function(propData)
     propData.rot = asVector(propData.rot)
     if not propData.pos then return end
 
-    local stored = propSystem:addNewProp(bridge.getCreatorId(source), propData)
+    local stored = propSystem:addNewProp(bridge.getCreatorId(source), propData, playerBucket(source))
     if not stored then return end
 
-    logProps(source, ('%s placed new prop model %s'):format(getActorLabel(source), stored.model),
-        ('model:%s'):format(stored.model))
+    logProps(source, ('%s placed new prop model %s in bucket %s'):format(getActorLabel(source), stored.model, stored.bucket),
+        ('model:%s'):format(stored.model), ('bucket:%s'):format(stored.bucket))
 
     if config.debug then
         lib.print.info(('%s placed %s (%s)'):format(getActorLabel(source), stored.model, stored.id))
@@ -109,19 +118,16 @@ end)
 lib.callback.register('sleepless_props:server:requestedNearby', function(source)
     waitUntilLoaded()
 
-    if GetPlayerRoutingBucket(source) ~= 0 then
-        return {}
-    end
-
+    local bucket = playerBucket(source)
     local ped = GetPlayerPed(source)
     if not ped or ped == 0 then
-        return {}
+        return {}, bucket
     end
 
     local cellId = grid:getCellIdFromCoords(GetEntityCoords(ped))
     local cellX, cellY = grid:parseCellId(cellId)
     if not cellX or not cellY then
-        return {}
+        return {}, bucket
     end
 
     local nearby = grid:getNearbyCells(cellX, cellY)
@@ -129,13 +135,13 @@ lib.callback.register('sleepless_props:server:requestedNearby', function(source)
 
     for i = 1, #nearby do
         local nearbyCellId = nearby[i]
-        local cellPayload = propSystem:payloadForCell(nearbyCellId)
+        local cellPayload = propSystem:payloadForCell(nearbyCellId, bucket)
         if cellPayload then
             payload[nearbyCellId] = cellPayload
         end
     end
 
-    return payload
+    return payload, bucket
 end)
 
 lib.addCommand(config.command, {

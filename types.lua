@@ -10,6 +10,7 @@
 ---@field metadata? table
 ---@field cellId? string
 ---@field object? number
+---@field bucket? number | string
 
 ---@class runtimePropData : PropData
 ---@field id string
